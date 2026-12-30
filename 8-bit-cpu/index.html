@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8-bit single-cycle CPU | Emilio Hernandez</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="subhead">
+  <div class="wrap">
+    <a class="btn outline back" href="../index.html#projects">&larr; Back to projects</a>
+    <h1>8-bit single-cycle CPU</h1>
+    <p>A processor with a custom instruction set, built and simulated in CircuitVerse.</p>
+  </div>
+</header>
+<nav aria-label="Projects">
+  <a href="../index.html">Home</a>
+  <a href="../8-bit-cpu/index.html" aria-current="page">8-bit CPU</a>
+  <a href="../mac-datapath/index.html">MAC datapath</a>
+  <a href="../netlist-fault-simulator/index.html">Fault simulator</a>
+  <a href="../apuf-research/index.html">APUF research</a>
+</nav>
+
+<main class="wrap page">
+<section>
+  <h2>Run it</h2>
+  <p>This is the live circuit. Click Clk to run one instruction. To restart, set Reset to 1 and click Clk once. The tabs along the top open each subcircuit.</p>
+  <iframe class="embed" src="https://circuitverse.org/simulator/embed/8bitisa_singlecyclecpu" title="8-bit CPU in CircuitVerse" loading="lazy" allowfullscreen></iframe>
+  <p><a class="btn" href="https://circuitverse.org/users/292702/projects/8bitisa_singlecyclecpu">Open on CircuitVerse</a></p>
+</section>
+<section>
+  <h2>Design</h2>
+  <p>Each instruction completes in one clock cycle. The processor has four 8-bit registers (r0 to r3), a 4-bit program counter, an instruction ROM, an ALU and a control unit.</p>
+  <table>
+    <tr><th>Instruction</th><th>What it does</th></tr>
+    <tr><td>init</td><td>Loads an immediate value into a register</td></tr>
+    <tr><td>addi</td><td>Adds a small immediate value to a register</td></tr>
+    <tr><td>sltR0</td><td>Sets r0 to 1 or 0 from a less-than comparison</td></tr>
+    <tr><td>bezr0</td><td>Branches if r0 is zero</td></tr>
+    <tr><td>halt</td><td>Stops the program (instruction FF)</td></tr>
+  </table>
+</section>
+</main>
+</body>
+</html>
