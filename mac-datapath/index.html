@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transistor-level MAC datapath | Emilio Hernandez</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="subhead">
+  <div class="wrap">
+    <a class="btn outline back" href="../index.html#projects">&larr; Back to projects</a>
+    <h1>Transistor-level MAC datapath</h1>
+    <p>A multiply-accumulate datapath for neural networks, built in Cadence Virtuoso as an ECE 467 team project.</p>
+  </div>
+</header>
+<nav aria-label="Projects">
+  <a href="../index.html">Home</a>
+  <a href="../8-bit-cpu/index.html">8-bit CPU</a>
+  <a href="../mac-datapath/index.html" aria-current="page">MAC datapath</a>
+  <a href="../netlist-fault-simulator/index.html">Fault simulator</a>
+  <a href="../apuf-research/index.html">APUF research</a>
+</nav>
+<div class="showcase single"><div class="wrap"><svg class="diagram" viewBox="0 20 440 250" role="img" aria-label="Animated multiply-accumulate datapath">
+      <path class="wire" d="M50 60H130V110H166M50 190H130V140H166M214 125H276M324 125H366M392 151V250H300V149"/>
+      <path class="signal" stroke="#6f9bff" pathLength="100" d="M50 60H130V110H166"/>
+      <path class="signal" stroke="#ff7b90" pathLength="100" d="M50 190H130V140H166"/>
+      <path class="signal" stroke="#4fd6a0" pathLength="100" d="M214 125H276"/>
+      <path class="signal" stroke="#ffc457" pathLength="100" d="M324 125H366"/>
+      <path class="signal" stroke="#ffc457" pathLength="100" d="M392 151V250H300V149"/>
+      <rect x="14" y="38" width="52" height="44" rx="6" stroke="#6f9bff"/><text x="40" y="60">A</text>
+      <rect x="14" y="168" width="52" height="44" rx="6" stroke="#ff7b90"/><text x="40" y="190">B</text>
+      <circle cx="190" cy="125" r="28" stroke="#4fd6a0"/><text x="190" y="125">×</text>
+      <circle cx="300" cy="125" r="24" stroke="#ffc457"/><text x="300" y="125">+</text>
+      <rect x="366" y="99" width="60" height="52" rx="6" stroke="#ffc457"/><text x="396" y="125">Reg</text>
+    </svg></div></div>
+<main class="wrap page">
+<section>
+  <h2>Overview</h2>
+  <p>A MAC unit multiplies two numbers and adds the result to a running total, the core operation in neural network hardware. Our five-person team built the datapath from transistors up and simulated it at each level.</p>
+  <figure><a href="images/system.png"><img src="images/system.png" alt="Full system integration schematic" loading="lazy"></a><figcaption>Full system integration schematic</figcaption></figure>
+</section>
+<section>
+  <h2>My part</h2>
+  <ul>
+    <li>Implemented the adder.</li>
+    <li>Shared implementation of the multiplier, registers and SRAM cell.</li>
+    <li>Shared implementation of the SRAM array, sense amplifier, decoder and system integration.</li>
+  </ul>
+</section>
+<section>
+  <h2>Arithmetic</h2>
+  <figure><a href="images/adder-8bit.png"><img src="images/adder-8bit.png" alt="8-bit ripple adder made of eight full adders" loading="lazy"></a><figcaption>8-bit ripple adder made of eight full adders</figcaption></figure>
+  <figure><a href="images/multiplier-4bit.png"><img src="images/multiplier-4bit.png" alt="4-bit multiplier" loading="lazy"></a><figcaption>4-bit multiplier</figcaption></figure>
+  <p>The 8-bit adder's critical path measured 4.19 ns in simulation. Adder delay rose with temperature and fell as supply voltage increased.</p>
+</section>
+<section>
+  <h2>Memory and control</h2>
+  <div class="gallery">
+    <figure><a href="images/sram-cell.png"><img src="images/sram-cell.png" alt="6T SRAM cell" loading="lazy"></a><figcaption>6T SRAM cell</figcaption></figure>
+    <figure><a href="images/sense-amp.png"><img src="images/sense-amp.png" alt="Sense amplifier" loading="lazy"></a><figcaption>Sense amplifier</figcaption></figure>
+    <figure><a href="images/decoder-3to8.png"><img src="images/decoder-3to8.png" alt="3-to-8 decoder" loading="lazy"></a><figcaption>3-to-8 decoder</figcaption></figure>
+    <figure><a href="images/decoder-5to32.png"><img src="images/decoder-5to32.png" alt="5-to-32 decoder" loading="lazy"></a><figcaption>5-to-32 decoder</figcaption></figure>
+  </div>
+  <p>The SRAM cell uses 450 nm pull-up, 900 nm pull-down and 700 nm access transistors. Its simulated read noise margin grew from 0.21 V to 0.44 V as VDD rose from 0.7 V to 1.2 V. Write margin stayed below 1 mV, which makes write stability the weak point of the design.</p>
+</section>
+</main>
+</body>
+</html>
