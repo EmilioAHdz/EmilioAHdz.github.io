@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emilio Hernandez | Computer Engineering Portfolio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  /* Colors borrowed from chip layout layers. Change them here. */
+  :root {
+    --bg: #eef1f7; --surface: #ffffff; --ink: #14203a; --muted: #4c5873; --line: #cdd4e4;
+    --metal: #2456d3; --poly: #c9364f; --diff: #14805a; --hero: #14203a;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 17px/1.65 "IBM Plex Sans", system-ui, sans-serif; }
+  h1, h2, h3 { font-family: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif; line-height: 1.15; margin: 0; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+
+  header { background: var(--hero); color: #f4f6fc; padding: 72px 0 24px; }
+  .showcase { background: var(--hero); padding: 24px 0 56px; }
+  .hero { text-align: center; }
+  h1 { font-size: clamp(2.4rem, 7vw, 4.4rem); }
+  header p { color: #c3cce3; max-width: 52ch; margin: 16px auto 0; font-size: 1.1rem; }
+  .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 28px; }
+  .diagrams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: 28px; margin-top: 0; }
+  .diagrams figure { margin: 0; }
+
+  .btn { display: inline-block; padding: 11px 22px; border-radius: 6px; border: 2px solid var(--c, var(--metal));
+         background: var(--c, var(--metal)); color: #fff; font-weight: 500; text-decoration: none; line-height: 1.3;
+         box-shadow: 0 4px 0 rgba(0,0,0,.25); transition: transform .15s, box-shadow .15s, filter .15s; }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 6px 0 rgba(0,0,0,.25); filter: brightness(1.12); }
+  .btn:active { transform: translateY(4px); box-shadow: 0 0 0 rgba(0,0,0,.25); }
+  .btn.outline { background: transparent; border-color: #8fa0c9; }
+  a:focus-visible { outline: 3px solid #f0a020; outline-offset: 3px; }
+
+  /* Animated multiply-accumulate diagram */
+  .diagram { width: 100%; height: auto; }
+  .diagram .wire { fill: none; stroke: #45557f; stroke-width: 4; }
+  .diagram .signal { fill: none; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 14 86; animation: flow 2.4s linear infinite; }
+  .diagram rect, .diagram circle { fill: #1d2c4f; stroke-width: 3; }
+  .diagram text { fill: #f4f6fc; font: 500 18px "IBM Plex Sans", system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+  .diagram .box { fill: none; }
+  .diagram .race { stroke-dasharray: 9 200; animation: race 2.6s linear infinite; }
+  .diagram .race.slow { animation-name: race-slow; }
+  @keyframes race { from { stroke-dashoffset: 9; } 75%, to { stroke-dashoffset: -100; } }
+  @keyframes race-slow { from { stroke-dashoffset: 9; } 85%, to { stroke-dashoffset: -100; } }
+  .diagram .arbiter { animation: win 2.6s linear infinite; }
+  @keyframes win { 0%, 68% { fill: #1d2c4f; } 74%, 90% { fill: #6b5320; } 100% { fill: #1d2c4f; } }
+  .diagram .fault { animation: blink 1.6s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  @keyframes flow { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+
+  nav { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px;
+        padding: 10px 16px; background: var(--hero); border-top: 1px solid #33426a; border-bottom: 1px solid #33426a; }
+  nav a { color: #e3e8f6; text-decoration: none; font-weight: 500; padding: 6px 14px; border-radius: 6px; transition: background .2s, color .2s; }
+  nav a:hover { background: var(--metal); color: #fff; }
+  section { scroll-margin-top: 80px; }
+  @media (max-width: 760px) { nav { font-size: .8rem; gap: 2px; padding: 6px 8px; } nav a { padding: 3px 6px; } section { scroll-margin-top: 96px; } }
+  main.wrap { padding-top: 64px; padding-bottom: 40px; }
+  h2 { font-size: 2rem; margin-bottom: 24px; }
+  section { margin-bottom: 64px; }
+
+  .project { --c: var(--metal); display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center;
+             background: var(--surface); border: 1px solid var(--line); border-left: 8px solid var(--c);
+             border-radius: 4px 12px 12px 4px; padding: 26px 28px; margin-bottom: 18px; transition: transform .2s, border-color .2s; }
+  .project:hover { transform: translateX(6px); border-color: var(--c); }
+  .project h3 { font-size: 1.45rem; margin-bottom: 6px; }
+  .project p { margin: 0; color: var(--muted); max-width: 56ch; }
+  .project.red { --c: var(--poly); }
+  .project.green { --c: var(--diff); }
+
+  .role { border-left: 3px solid var(--line); padding-left: 20px; margin-bottom: 28px; }
+  .role h3 { font-size: 1.2rem; }
+  .role p { margin: 2px 0 6px; color: var(--muted); font-size: .95rem; }
+  .role ul { margin: 0; padding-left: 20px; max-width: 75ch; }
+  .courses { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 40px; }
+  .courses h3 { font-size: 1.15rem; margin-bottom: 4px; }
+  .courses p { margin: 0; color: var(--muted); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .two p { margin: 0; color: var(--muted); }
+  .skills { display: flex; flex-wrap: wrap; gap: 10px; padding: 0; list-style: none; }
+  .skills li { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px; transition: background .2s, color .2s; }
+  .skills li:hover { background: var(--ink); color: #fff; }
+
+  @media (max-width: 760px) {
+    header { padding: 40px 0 16px; }
+    .two, .courses, .project { grid-template-columns: 1fr; }
+    .diagrams { gap: 6px; }
+    .diagrams { margin-left: -12px; margin-right: -12px; }
+    .diagram text { font-size: 28px; }
+    .project .btn { justify-self: start; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+    .diagram .signal { display: none; }
+  }
+</style>
+</head>
+<body>
+<!-- Replace USERNAME and YOUR-LINKEDIN everywhere -->
+<header>
+  <div class="wrap hero">
+    <h1>Emilio Hernandez</h1>
+    <p>Computer Engineering student at the University of Illinois Chicago (expected May 2027), focused on VLSI and computer architecture.</p>
+    <div class="actions">
+      <a class="btn outline" href="https://github.com/USERNAME">GitHub</a>
+      <a class="btn outline" href="https://www.linkedin.com/in/YOUR-LINKEDIN">LinkedIn</a>
+    </div>
+  </div>
+</header>
+
+<nav aria-label="Sections">
+  <a href="#interests">Research interests</a>
+  <a href="#projects">Projects</a>
+  <a href="#research">Research experience</a>
+  <a href="#publication">Publication</a>
+  <a href="#coursework">Coursework</a>
+  <a href="#skills">Skills</a>
+</nav>
+
+<div class="showcase">
+  <div class="wrap">
+    <div class="diagrams">
+      <figure><svg class="diagram" viewBox="0 20 440 250" role="img" aria-label="Animated multiply-accumulate datapath">
+      <path class="wire" d="M50 60H130V110H166M50 190H130V140H166M214 125H276M324 125H366M392 151V250H300V149"/>
+      <path class="signal" stroke="#6f9bff" pathLength="100" d="M50 60H130V110H166"/>
+      <path class="signal" stroke="#ff7b90" pathLength="100" d="M50 190H130V140H166"/>
+      <path class="signal" stroke="#4fd6a0" pathLength="100" d="M214 125H276"/>
+      <path class="signal" stroke="#ffc457" pathLength="100" d="M324 125H366"/>
+      <path class="signal" stroke="#ffc457" pathLength="100" d="M392 151V250H300V149"/>
+      <rect x="14" y="38" width="52" height="44" rx="6" stroke="#6f9bff"/><text x="40" y="60">A</text>
+      <rect x="14" y="168" width="52" height="44" rx="6" stroke="#ff7b90"/><text x="40" y="190">B</text>
+      <circle cx="190" cy="125" r="28" stroke="#4fd6a0"/><text x="190" y="125">×</text>
+      <circle cx="300" cy="125" r="24" stroke="#ffc457"/><text x="300" y="125">+</text>
+      <rect x="366" y="99" width="60" height="52" rx="6" stroke="#ffc457"/><text x="396" y="125">Reg</text>
+    </svg></figure>
+      <figure><svg class="diagram" viewBox="0 20 440 250" role="img" aria-label="Animated arbiter PUF: two signals race through switch stages to an arbiter">
+  <path class="wire" d="M20 90H110L150 90H190L250 200H290L350 90H376M20 200H110L150 200H190L250 90H290L350 200H376"/>
+  <path class="signal race" stroke="#6f9bff" pathLength="100" d="M20 90H190L250 200H290L350 90H376"/>
+  <path class="signal race slow" stroke="#ff7b90" pathLength="100" d="M20 200H190L250 90H290L350 200H376"/>
+  <g stroke="#45557f" stroke-width="3" fill="none"><rect class="box" x="90" y="68" width="60" height="154" rx="8"/><rect class="box" x="190" y="68" width="60" height="154" rx="8"/><rect class="box" x="290" y="68" width="60" height="154" rx="8"/></g>
+  <rect class="arbiter" x="376" y="66" width="52" height="158" rx="6" stroke="#ffc457"/><text x="402" y="145">Arb</text>
+  <text x="120" y="248">0</text><text x="220" y="248">1</text><text x="320" y="248">1</text>
+</svg></figure>
+      <figure><svg class="diagram" viewBox="0 20 440 250" role="img" aria-label="Animated stuck-at fault simulation in a small gate circuit">
+  <path class="wire" d="M40 70H110M40 130H110M170 100H220V125H270M40 210H270M335 168H400"/>
+  <path class="signal" stroke="#6f9bff" pathLength="100" d="M40 70H110"/>
+  <path class="signal" stroke="#6f9bff" pathLength="100" d="M40 130H110"/>
+  <path class="signal" stroke="#4fd6a0" pathLength="100" d="M40 210H270"/>
+  <path class="signal" stroke="#ffc457" pathLength="100" d="M335 168H400"/>
+  <path fill="#1d2c4f" stroke="#4fd6a0" stroke-width="3" d="M110 55H140A45 45 0 0 1 140 145H110Z"/>
+  <path fill="#1d2c4f" stroke="#ffc457" stroke-width="3" d="M262 108Q300 108 340 168Q300 228 262 228Q285 168 262 108Z"/>
+  <g class="fault"><path d="M208 88l24 24M232 88l-24 24" stroke="#ff7b90" stroke-width="6" stroke-linecap="round"/><text x="220" y="62" style="fill:#ff7b90">s-a-0</text></g>
+  <text x="22" y="70">A</text><text x="22" y="130">B</text><text x="22" y="210">C</text><text x="420" y="168">Y</text>
+</svg></figure>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <section id="interests">
+    <h2>Research interests</h2>
+    <ul class="skills">
+      <li>VLSI design and semiconductor device integration</li><li>Computer architecture and digital systems</li><li>Hardware security and PUFs</li><li>Voltage-controlled APUF design</li><li>Circuit reliability and aging</li><li>Test vector set optimization</li><li>3D monolithic integration</li><li>Electrothermal co-design</li><li>Crosstalk-exploiting logic</li><li>Energy harvesting for IoT</li>
+    </ul>
+  </section>
+
+  <section id="projects">
+    <h2>Projects</h2>
+    <article class="project">
+      <div><h3>8-bit single-cycle CPU</h3><p>A single-cycle processor with a custom instruction set.</p></div>
+      <a class="btn" href="https://github.com/USERNAME/8-bit-cpu">View code</a>
+    </article>
+    <article class="project red">
+      <div><h3>Transistor-level MAC datapath</h3><p>A multiply-accumulate datapath with SRAM loading, designed in Cadence Virtuoso.</p></div>
+      <a class="btn" href="https://github.com/USERNAME/mac-datapath">View write-up</a>
+    </article>
+    <article class="project green">
+      <div><h3>BENCH netlist fault extractor and simulator</h3><p>Parses BENCH-format netlists, extracts stuck-at faults and evaluates which ones given input vectors detect.</p></div>
+      <a class="btn" href="https://github.com/USERNAME/circuit-parser">View code</a>
+    </article>
+  </section>
+
+  <section id="research">
+    <h2>Research experience</h2>
+    <article class="role">
+      <h3>Undergraduate Research Assistant, APUF research (NSF REU)</h3>
+      <p>University of Illinois Chicago | May 2026 to present</p>
+      <ul><li>NSF-funded research on arbiter PUFs for hardware security, jointly supervised by Professors Natasha Devroye and Wenjing Rao.</li><li>Develop Python simulation frameworks for 64-stage arbiter PUFs and study how circuit aging affects their reliability.</li><li>Review literature on circuit aging and hardware security.</li></ul>
+    </article>
+    <article class="role">
+      <h3>AI-EDGE REU participant</h3>
+      <p>Ohio State University (remote) | May to August 2026</p>
+      <ul><li>Completed research training in machine learning, AI security, computer networks and probability, focused on AI for edge systems.</li><li>Implemented and evaluated convolutional neural networks in Python, and explored supervised, unsupervised and reinforcement learning.</li><li>Analyzed scientific literature and identified research directions in AI and edge computing.</li></ul>
+    </article>
+    <article class="role">
+      <h3>Quantum Hardware Research Assistant</h3>
+      <p>University of Illinois Chicago | May to August 2025</p>
+      <ul><li>Assisted in developing and analyzing physical circuits for qubits, focusing on hardware design and low-level control logic.</li><li>Reviewed literature on qubit alternatives for energy and precision efficiency, concentrating on superconducting qubits and Josephson junctions.</li></ul>
+    </article>
+    <article class="role">
+      <h3>Machine Learning Research Assistant, smart grids</h3>
+      <p>Loyola University Chicago | September 2023 to August 2024</p>
+      <ul><li>Developed a graph-based, semi-supervised KNN framework for proactive grid stability prediction, reaching 96% accuracy across multiple IEEE benchmark power systems.</li><li>Designed a voltage correlation-based learning approach across IEEE 30-, 39-, 57- and 118-bus systems to identify dependencies between nodes.</li><li>Exceeded a previously reported semi-supervised active-learning benchmark (94.01% after 100 iterations) by 1.99 percentage points.</li></ul>
+    </article>
+  </section>
+
+  <section id="publication">
+    <h2>Publication</h2>
+    <p>Abegaz, B., &amp; Hernandez, E. (2024). Proactive semi-supervised machine learning method for stability estimation in smart grids. <em>2024 19th Annual System of Systems Engineering Conference (SoSE)</em>, 215&ndash;219.</p>
+    <a class="btn" href="https://doi.org/10.1109/SOSE62659.2024.10620968">Read the paper</a>
+  </section>
+
+  <section id="coursework">
+    <h2>Relevant coursework</h2>
+    <div class="courses">
+      <div><h3>VLSI and digital systems</h3><p>Introduction to VLSI Design (ECE 467), Digital Systems Design (ECE 465), Introduction to Logic Design (ECE 265)</p></div>
+      <div><h3>Computer architecture</h3><p>Computer Architecture (ECE 466), Computer Organization (ECE 366), Embedded Systems (ECE 266)</p></div>
+      <div><h3>Electronics and devices</h3><p>Electronics I (ECE 340), Circuit Analysis (ECE 225)</p></div>
+      <div><h3>Mathematics and computing</h3><p>Applied Linear Algebra (MATH 310), Probability and Random Processes (ECE 341), Discrete and Continuous Signals and Systems (ECE 310), Data Structures (CS 251)</p></div>
+      <div><h3>Fall 2026</h3><p>Testing and Reliability of Digital Circuits (ECE 464), Solid State Device Theory (ECE 346), Digital Signal Processing (ECE 317)</p></div>
+      <div><h3>Planned for Spring 2027</h3><p>HDL-Based Digital and Computer System Design (ECE 469), Advanced VLSI Design (ECE 567)</p></div>
+    </div>
+  </section>
+
+  <section id="skills">
+    <h2>Skills</h2>
+    <ul class="skills">
+      <li>Verilog</li><li>CMOS design</li><li>Cadence Virtuoso</li><li>KiCad</li><li>C/C++</li><li>Python</li><li>Assembly</li><li>MATLAB</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
