@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try the APUF batch generator | Emilio Hernandez</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="subhead">
+  <div class="wrap">
+    <a class="btn outline back" href="index.html">&larr; Back to the project</a>
+    <h1>Try the APUF batch generator</h1>
+    <p>Simulated arbiter PUFs and their challenge-response pairs.</p>
+  </div>
+</header>
+<nav aria-label="Projects">
+  <a href="../index.html">Home</a>
+  <a href="../8-bit-cpu/index.html">8-bit CPU</a>
+  <a href="../mac-datapath/index.html">MAC datapath</a>
+  <a href="../netlist-fault-simulator/index.html">Fault simulator</a>
+  <a href="../apuf-research/index.html" aria-current="page">APUF research</a>
+</nav>
+
+<main class="wrap page">
+<p class="notice">The code for this research is private. Only the batch generation snippet is public.</p>
+<script type="text/python" id="source">
+# Arbiter PUF batch generation (browser version)
+import csv, io, json
+import numpy as np
+
+N_STAGES = 64
+SIGMA = 0.1
+RNG = np.random.default_rng(100)
+
+
+class APUF:
+    """Simulated arbiter PUF using the additive delay model."""
+
+    def __init__(self, u, r, s, t):
+        self.delta0 = u - r
+        self.delta1 = s - t
+
+    def responses(self, challenges):
+        """Responses to a (count x stages) array of challenges, all at once."""
+        parity = (np.cumsum(challenges[:, ::-1], axis=1)[:, ::-1] - challenges) % 2
+        delta = np.where(challenges == 0, self.delta0, self.delta1)
+        return (((1 - 2 * parity) * delta).sum(axis=1) > 0).astype(int)
+
+
+def generate_batch(n_pufs):
+    return [APUF(*[RNG.normal(5, SIGMA, N_STAGES) for _ in range(4)]) for _ in range(n_pufs)]
+
+
+def hadamard_challenges():
+    h = np.array([[1]])
+    while len(h) < N_STAGES:
+        h = np.block([[h, h], [h, -h]])
+    return np.where(h == 1, 0, 1)
+
+
+def make_challenges(kind, count):
+    parts = []
+    if kind in ("random", "combined"):
+        parts.append(np.array([RNG.integers(0, 2, N_STAGES) for _ in range(count)]))
+    if kind in ("hadamard", "combined"):
+        parts.append(hadamard_challenges())
+    return np.vstack(parts)
+
+
+def to_csv(challenges, responses):
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["Number of PUFs", len(responses)])
+    writer.writerow(["Number of Challenges", len(challenges)])
+    writer.writerow([])
+    writer.writerow(["Challenge"] + [f"Original_PUF{i}" for i in range(len(responses))])
+    for challenge, row in zip(challenges, responses.T):
+        writer.writerow(["".join(map(str, challenge)), *row])
+    return out.getvalue()
+
+
+def clamp(value, low, high):
+    return min(max(value, low), high)
+
+
+def run(args):
+    global RNG
+    a = json.loads(args)
+    RNG = np.random.default_rng(max(int(a["seed"]), 0))
+    n_pufs = clamp(int(a["pufs"]), 1, 50)
+    count = clamp(int(a["count"]), 1, 2000)
+
+    batch = generate_batch(n_pufs)
+    challenges = make_challenges(a["kind"], count)
+    responses = np.array([puf.responses(challenges) for puf in batch])
+
+    return json.dumps({
+        "pufs": n_pufs,
+        "challenges": len(challenges),
+        "ones": float(responses.mean()),
+        "rows": ["".join(map(str, row)) for row in responses],
+        "csv": to_csv(challenges, responses),
+    })
+</script>
+<section>
+  <p>Generate a batch of simulated 64-stage arbiter PUFs and their challenge-response pairs. The Python runs in your browser.</p>
+  <form id="demo" class="demo">
+    <div class="fields">
+      <label>PUFs (1 to 50) <input type="number" name="pufs" value="50" min="1" max="50" required></label>
+      <label>Challenge type
+        <select name="kind">
+          <option value="random">Random</option>
+          <option value="hadamard">Hadamard (64)</option>
+          <option value="combined">Random and Hadamard</option>
+        </select></label>
+      <label data-kind>Random challenges <input type="number" name="count" value="1000" min="1" max="2000" required></label>
+      <label>Random seed <input type="number" name="seed" value="100" min="0" required></label>
+    </div>
+    <button type="submit" class="btn">Generate batch</button>
+    <p id="status" role="status"></p>
+  </form>
+  <div id="results" hidden>
+    <h2>Results</h2>
+    <p id="summary"></p>
+    <div id="plots"></div>
+    <p><a class="btn" id="download" download="apuf_crps.csv">Download CRPs (CSV)</a></p>
+  </div>
+</section>
+<script src="../runner.js"></script>
+<script>
+  const form = document.getElementById("demo");
+  const kind = form.elements.namedItem("kind");
+  const showFields = () => form.querySelector("[data-kind]").hidden = kind.value === "hadamard";
+  kind.addEventListener("change", showFields);
+  showFields();
+
+  // One pixel column per challenge, four pixel rows per PUF.
+  function plot(title, rows, color) {
+    const canvas = document.createElement("canvas");
+    canvas.width = rows[0].length;
+    canvas.height = rows.length * 4;
+    const context = canvas.getContext("2d");
+    const image = context.createImageData(canvas.width, canvas.height);
+    for (let y = 0; y < canvas.height; y++) {
+      const row = rows[Math.floor(y / 4)];
+      for (let x = 0; x < canvas.width; x++) image.data.set(color(row[x], x), (y * canvas.width + x) * 4);
+    }
+    context.putImageData(image, 0, 0);
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", title);
+    const figure = document.createElement("figure");
+    const caption = document.createElement("figcaption");
+    caption.textContent = title;
+    figure.append(caption, canvas);
+    document.getElementById("plots").append(figure);
+  }
+
+  let url;
+  connect(form, ["numpy"], (r) => {
+    const percent = (x) => (100 * x).toFixed(2) + "%";
+    document.getElementById("results").hidden = false;
+    document.getElementById("plots").replaceChildren();
+    document.getElementById("summary").textContent =
+      `${r.pufs} PUFs, ${r.challenges} challenges. ${percent(r.ones)} of the original responses are 1.`;
+    const dark = [20, 32, 58, 255], light = [255, 255, 255, 255];
+    plot("Responses (dark is 1). PUFs down, challenges across.", r.rows, (bit) => bit === "1" ? dark : light);
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(new Blob([r.csv], { type: "text/csv" }));
+    document.getElementById("download").href = url;
+  });
+</script>
+
+</main>
+</body>
+</html>

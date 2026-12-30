@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arbiter PUF aging research | Emilio Hernandez</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="subhead">
+  <div class="wrap">
+    <a class="btn outline back" href="../index.html#projects">&larr; Back to projects</a>
+    <h1>Arbiter PUF aging research</h1>
+    <p>NSF-funded undergraduate research on hardware security at the University of Illinois Chicago.</p>
+  </div>
+</header>
+<nav aria-label="Projects">
+  <a href="../index.html">Home</a>
+  <a href="../8-bit-cpu/index.html">8-bit CPU</a>
+  <a href="../mac-datapath/index.html">MAC datapath</a>
+  <a href="../netlist-fault-simulator/index.html">Fault simulator</a>
+  <a href="../apuf-research/index.html" aria-current="page">APUF research</a>
+</nav>
+<div class="showcase single"><div class="wrap"><svg class="diagram" viewBox="0 20 440 250" role="img" aria-label="Animated arbiter PUF: two signals race through switch stages to an arbiter">
+  <path class="wire" d="M20 90H110L150 90H190L250 200H290L350 90H376M20 200H110L150 200H190L250 90H290L350 200H376"/>
+  <path class="signal race" stroke="#6f9bff" pathLength="100" d="M20 90H190L250 200H290L350 90H376"/>
+  <path class="signal race slow" stroke="#ff7b90" pathLength="100" d="M20 200H190L250 90H290L350 200H376"/>
+  <g stroke="#45557f" stroke-width="3" fill="none"><rect class="box" x="90" y="68" width="60" height="154" rx="8"/><rect class="box" x="190" y="68" width="60" height="154" rx="8"/><rect class="box" x="290" y="68" width="60" height="154" rx="8"/></g>
+  <rect class="arbiter" x="376" y="66" width="52" height="158" rx="6" stroke="#ffc457"/><text x="402" y="145">Arb</text>
+  <text x="120" y="248">0</text><text x="220" y="248">1</text><text x="320" y="248">1</text>
+</svg></div></div>
+<main class="wrap page">
+<p class="notice">The code for this research is private. Only the batch generation snippet is public.</p>
+<p><a class="btn" href="try.html">Try the APUF batch generator</a></p>
+<section>
+  <h2>What an arbiter PUF is</h2>
+  <p>A physically unclonable function (PUF) uses tiny manufacturing differences to give each chip its own fingerprint. In an arbiter PUF, two signals race through a chain of switch stages. The input bits, called the challenge, choose each signal's path, and an arbiter outputs a 0 or 1 depending on which arrives first.</p>
+</section>
+<section>
+  <h2>The question</h2>
+  <p>Circuits slow down as they age, and not every path slows by the same amount. That can change a PUF's response to a challenge it used to answer consistently, which affects its reliability.</p>
+</section>
+<section>
+  <h2>My work</h2>
+  <ul>
+    <li>Python simulations of 64-stage arbiter PUFs across populations of 50 devices.</li>
+    <li>Modeling each device with logistic regression trained on challenge-response pairs.</li>
+    <li>Studying the effect of circuit aging on PUF reliability.</li>
+  </ul>
+  <p>Jointly supervised by Professors Natasha Devroye and Wenjing Rao, and supported by an NSF REU supplement to grant 2244479.</p>
+</section>
+</main>
+</body>
+</html>
