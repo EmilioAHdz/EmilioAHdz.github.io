@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BENCH netlist fault extractor and simulator | Emilio Hernandez</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="subhead">
+  <div class="wrap">
+    <a class="btn outline back" href="../index.html#projects">&larr; Back to projects</a>
+    <h1>BENCH netlist fault extractor and simulator</h1>
+    <p>A Python tool that lists stuck-at faults in a digital circuit and checks which ones a test vector detects.</p>
+  </div>
+</header>
+<nav aria-label="Projects">
+  <a href="../index.html">Home</a>
+  <a href="../8-bit-cpu/index.html">8-bit CPU</a>
+  <a href="../mac-datapath/index.html">MAC datapath</a>
+  <a href="../netlist-fault-simulator/index.html" aria-current="page">Fault simulator</a>
+  <a href="../apuf-research/index.html">APUF research</a>
+</nav>
+<div class="showcase single"><div class="wrap"><svg class="diagram" viewBox="0 20 440 250" role="img" aria-label="Animated stuck-at fault simulation in a small gate circuit">
+  <path class="wire" d="M40 70H110M40 130H110M170 100H220V125H270M40 210H270M335 168H400"/>
+  <path class="signal" stroke="#6f9bff" pathLength="100" d="M40 70H110"/>
+  <path class="signal" stroke="#6f9bff" pathLength="100" d="M40 130H110"/>
+  <path class="signal" stroke="#4fd6a0" pathLength="100" d="M40 210H270"/>
+  <path class="signal" stroke="#ffc457" pathLength="100" d="M335 168H400"/>
+  <path fill="#1d2c4f" stroke="#4fd6a0" stroke-width="3" d="M110 55H140A45 45 0 0 1 140 145H110Z"/>
+  <path fill="#1d2c4f" stroke="#ffc457" stroke-width="3" d="M262 108Q300 108 340 168Q300 228 262 228Q285 168 262 108Z"/>
+  <g class="fault"><path d="M208 88l24 24M232 88l-24 24" stroke="#ff7b90" stroke-width="6" stroke-linecap="round"/><text x="220" y="62" style="fill:#ff7b90">s-a-0</text></g>
+  <text x="22" y="70">A</text><text x="22" y="130">B</text><text x="22" y="210">C</text><text x="420" y="168">Y</text>
+</svg></div></div>
+<main class="wrap page">
+<p><a class="btn" href="try.html">Try the simulator</a></p>
+<section>
+  <h2>What it does</h2>
+  <ul>
+    <li>Reads BENCH-format netlists with AND, NAND, OR, NOR, XOR, XNOR, NOT and buffer gates.</li>
+    <li>Orders gates by logic level so each one is evaluated once.</li>
+    <li>Lists single stuck-at faults on every net and fan-out branch.</li>
+    <li>Simulates one fault, or every fault, against an input vector and reports coverage.</li>
+    <li>Computes SCOAP controllability and compares it with Monte-Carlo simulation.</li>
+  </ul>
+</section>
+<section>
+  <h2>How it stays fast</h2>
+  <p>Fault simulation re-evaluates only the gates a fault can affect, and can stop as soon as a difference reaches an output. Monte-Carlo patterns are packed into the bits of Python integers, so one gate operation simulates all of them at once.</p>
+</section>
+<section>
+  <h2>Example: the c17 benchmark</h2>
+  <p>c17 has 5 inputs, 2 outputs and 6 NAND gates. The tool finds 34 faults. With the input vector 10101 (inputs 1, 2, 3, 6, 7):</p>
+<pre>Detected faults : 11
+Total faults    : 34
+Fault coverage  : 32.35%</pre>
+  <p>SCOAP compared with all 32 input combinations, for the two outputs:</p>
+  <table>
+    <tr><th>Node</th><th>CC0</th><th>CC1</th><th>% of 0</th><th>% of 1</th></tr>
+    <tr><td>22</td><td>5</td><td>4</td><td>43.8</td><td>56.2</td></tr>
+    <tr><td>23</td><td>5</td><td>5</td><td>43.8</td><td>56.2</td></tr>
+  </table>
+</section>
+</main>
+</body>
+</html>

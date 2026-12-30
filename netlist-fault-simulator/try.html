@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try the fault simulator | Emilio Hernandez</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="subhead">
+  <div class="wrap">
+    <a class="btn outline back" href="index.html">&larr; Back to the project</a>
+    <h1>Try the fault simulator</h1>
+    <p>Paste a netlist, pick a test vector and see which faults it detects.</p>
+  </div>
+</header>
+<nav aria-label="Projects">
+  <a href="../index.html">Home</a>
+  <a href="../8-bit-cpu/index.html">8-bit CPU</a>
+  <a href="../mac-datapath/index.html">MAC datapath</a>
+  <a href="../netlist-fault-simulator/index.html" aria-current="page">Fault simulator</a>
+  <a href="../apuf-research/index.html">APUF research</a>
+</nav>
+
+<main class="wrap page">
+<script type="text/python" id="source">
+# NOTES: It assumes a .txt or .bench file with INPUT(x), OUTPUT(x) and
+# "node = GATE(a, b, ...)" lines. Supported gates: AND, NAND, OR, NOR,
+# XOR, XNOR, NOT, BUF/BUFF.
+#
+# Features:
+#   1. Fault listing   (single stuck-at faults on every stem and fan-out branch)
+#   2. Circuit simulation for a user-given input vector
+#   3. Fault simulation
+#        a) one test vector, one fault
+#        b) one test vector, all faults (detected count + coverage %)
+#   4. SCOAP Analysis
+#   5. SCOAP vs. Monte-Carlo Sim. Analysis
+
+import re # used to analyze the text faster, and extract its data easier
+import random
+import heapq # adds a priority queue, storing the smallest value in the first index
+from collections import defaultdict, deque # defaultdict is a dictionary that creates a key if not already founf, and deque is a double sided queue (you can add/pop from either side in O(1))
+
+
+NUM_PATTERNS = 1000   # random patterns for the Monte-Carlo simulation (the full input space is used if smaller)
+
+
+# ----------------------------------------------------------------------
+# Reading the circuit
+# ----------------------------------------------------------------------
+
+
+# This uses the re library to extract the data faster. IO_RE stores the data for inputs and outputs, and GATE_RE for gates (though outputs
+# will also be included, given they come from a gate.) To be more precise, re.compile creates a set pattern that takes a string, checks for 
+# a given pattern, and then extracts certain data from that pattern into somethings else (a tuple). IO_RE has r to make the strong raw, and then 
+# ^ and & to set the start and end of the pattern. Within it, (INPUT|OUTPUT) check first for either input or output, regardless of upper or lower case.
+# Then it checks that there is a () by using a backslash for opening and closing parenthesis. A backlash is necessary since otherwise re interprets it
+# as another object (such as the previous INPUT|OUTPUT.) Within the backlash it has [^\s()]+. The brackets signal another pattern that could be
+# anything, the ^\s signals the string can't have any white space, and the + signals there may be multiple objects (ie. letters). The GATE_RE works
+# almost the same. ^\s= in the first object checks letters that are NOT spaces or equal signs, and stores them. Then it checks for the equal sign.
+# \w+ checks for a word, which in this case is the gate type. Then .* matches anything stored within the parenthesis into an object. The \s* throughout
+# both lines means that it matches any amount of white spaces. This means that there can be any amount white spaces between the objects without any
+# issue. 
+# To use RE_IO, you'd have a variable x = IO_RE("INPUT(A)"), which would create objects "INPUT" and "A" and store them. For GATE_RE, you'd have
+# y = AND(a, b, c) return objects "y", "AND", and "a, b, c". This pattern matching will help save up some coding down the line. I explain all of 
+# this here since it's a part of an added library with an unintuitive syntax (it took me a bit to learn to be honest).
+
+IO_RE = re.compile(r"^(INPUT|OUTPUT)\s*\(\s*([^\s()]+)\s*\)$", re.IGNORECASE)
+GATE_RE = re.compile(r"^([^\s=]+)\s*=\s*(\w+)\s*\((.*)\)$")
+
+
+# Function to read file and categorize lines
+def read_circuit(filename):
+
+    inputs = []
+    outputs = []
+    gates = []
+
+    with open(filename, "r") as file:
+        for line in file:
+            line = line.split("#")[0].strip()  # removes comments and whitespace
+
+            if not line:  # blank line or comment (since the comment was just removed)
+                continue
+
+            io = IO_RE.match(line) # tries to match for input/output
+            if io: # if it was either, this runs
+                kind, node = io.group(1).upper(), io.group(2) # kind = input\output
+                if kind == "INPUT":
+                    inputs.append(node)
+                else:
+                    outputs.append(node)
+                continue
+
+            # Otherwise it must be a gate line (output nodes also appear here)
+            g = GATE_RE.match(line)
+            if not g: # if this doesn't work, something must have gone wrong with the line
+                raise ValueError(f"Cannot parse line: {line}")
+
+            output_node = g.group(1) # the node resultant from the gate
+            gate_type = g.group(2).upper() # the gate
+            if gate_type == "BUFF": # just to make sure format fits
+                gate_type = "BUF"
+            input_nodes = [n.strip() for n in g.group(3).split(",") if n.strip()] # it separates each input node into its own
+
+            gates.append((output_node, gate_type, input_nodes))
+
+    return inputs, outputs, gates
+
+
+# ----------------------------------------------------------------------
+# Levelization O(n)
+# ----------------------------------------------------------------------
+
+# Level of a gate = 1 + the highest level among its inputs.
+def compute_levels(inputs, gates):
+
+    levels = {node: 0 for node in inputs}  # primary inputs sit at level 0 by default
+
+    pending = {}                        # gate output -> number of input pins not yet leveled
+    drives = defaultdict(list)          # maps a node to the gates it feeds
+    gate_inputs = {}                    
+
+    for output, gate_type, input_nodes in gates:    # will run through every gate
+        gate_inputs[output] = input_nodes           # inputs for the gate
+        pending[output] = len(input_nodes)          # the amount of inputs to the gate that haven't been processed yet (ie, for future levels)
+        for node in input_nodes:                    # it ties the given output to all the nodes that feed into it. For example y = AND(A,B) will have y added to A and B.
+            drives[node].append(output)
+
+    ready = deque(inputs)                           # creates double sided queue for the inputs
+    order = []                                      # for gate outputs in order
+
+    while ready:                                    # while it hasn't gone through all inputs
+        node = ready.popleft()                      # starts from left of queue
+        for g in drives[node]:                      # loops for all the nodes this input goes into
+            pending[g] -= 1                         # decreases by 1 the amount of inputs the gate doesn't know the value of yet
+            if pending[g] == 0:                     # if it has gone through all the inputs (the current one is the last)
+                levels[g] = 1 + max(levels[d] for d in gate_inputs[g])      # adds the max gate input level + 1
+                order.append(g)                                             # ties it to order. order serves to know in which order the gates should be looked at when simulating
+                ready.append(g)                                             # attaches to ready, since the output of this gate may feed into another
+
+    # unresolved should be empty for a working circuit
+    unresolved = [g for g in gate_inputs if g not in levels]                
+    return levels, unresolved, order                                        # levels are the leve of each gate, order is the order each gate should be visited in. 
+
+
+# ----------------------------------------------------------------------
+# Circuit data structure
+# ----------------------------------------------------------------------
+
+def build_circuit(filename):
+    inputs, outputs, gates = read_circuit(filename)                 # gets data for each input/output and gate
+    levels, unresolved, order = compute_levels(inputs, gates)       # gets levels and order of visiting for each node/gate
+
+    if unresolved: # if unresolved isn't empty, it prints out the gates/inputs that didn't do anything. In theory this never happens. 
+        raise ValueError(
+            f"{len(unresolved)} gate(s) could not be leveled (loop or undefined "
+            f"input node), e.g. {unresolved[:5]}"
+        )
+
+    gate_info = {out: (gt, ins) for out, gt, ins in gates}      # sets the out node as the key, mapped to the gate and the inputs
+
+    fanout = defaultdict(list)                                  # fanout[node] = list of (gate_output, pin_index) that the node drives
+    for out, (gt, ins) in gate_info.items():                    # records fanout of each node
+        for pin, node in enumerate(ins):                        # for the given node, appends to what other node it feeds and which pin it is
+            fanout[node].append((out, pin))
+
+    return {
+        "inputs": inputs,
+        "outputs": outputs,
+        "output_set": set(outputs),
+        "gates": gates,
+        "gate_info": gate_info,
+        "levels": levels,
+        "order": order,
+        "fanout": fanout,
+    }
+
+
+# ----------------------------------------------------------------------
+# 1. Fault listing
+# ----------------------------------------------------------------------
+
+# A fault is (label, node, branch, stuck_value)
+# branch is None if it only drives one other node, or
+# (gate_output, pin) for a fan-out branch fault, where the gate_output
+# is the node it's driving, and the pin is the place in the gate input 
+# order it is in. For example, AND(A, B, C) has A as the first pin, B
+# as the second pin, etc.
+def generate_faults(c):
+    faults = []                                         # stores faults in form (label, node, branch, stuck)
+    used_labels = set()                                 # to make sure a fault name isn't repeated for two different faults
+
+    for node in all_nets(c):                            # will run through all nodes
+        for stuck in (0, 1):                            # will generate a SA-0 and SA-1 for the node
+            faults.append((node, node, None, stuck))
+
+        branches = c["fanout"].get(node, [])            # gets list of nodes it drives
+        destinations = len(branches) + (1 if node in c["output_set"] else 0) # amount of nodes it drives, plus 1 if it's an ouput
+
+        if destinations > 1:                            # if it feeds to more than 1 node, there is definitely fanout
+            for gate_out, pin in branches:              # for each branch it feeds into, it generates another fault
+                label = f"{node}->{gate_out}"           # how it writes the fault is "original_node"->"gate being fed"
+                if label in used_labels:                # if some node feeds a gate twice (for example, AND(A, A, B))
+                    label = f"{label}#{pin}"
+                used_labels.add(label)                  # adds name of fault label
+                for stuck in (0, 1):                    # for the branch, it generates SA-0 and SA-1
+                    faults.append((label, node, (gate_out, pin), stuck))
+
+    return faults # returns in shape (label, node, branch, stuck) Label is the fault name, node is the node it applies to, branch only if there's fanout, and stuck is either 0 or 1. 
+
+# it returns all nets: first all inputs, then all the remaining nodes in their
+# respective order (all inner nodes and outputs)
+def all_nets(c):
+    return c["inputs"] + c["order"]
+
+# takes a given fault and returns the string with its name
+def fault_name(fault):
+    label, node, branch, stuck = fault
+    return f"{label} s-a-{stuck}"
+
+
+# ----------------------------------------------------------------------
+# 2. Circuit simulation
+# ----------------------------------------------------------------------
+
+# Checks for every gate type, it takes the gate type, and input list (to the gate) 
+def eval_gate(gate_type, v):
+    if gate_type == "AND":
+        return min(v) # if any input is 0, then it returns that
+    if gate_type == "NAND":
+        return 1 - min(v) # oppositve of previous
+    if gate_type == "OR":
+        return max(v) # if any input is 1, it returns that
+    if gate_type == "NOR":
+        return 1 - max(v) # opposite of previous
+    if gate_type == "XOR":
+        return sum(v) & 1 # if odd amount of 1s, then XOR is true
+    if gate_type == "XNOR":
+        return 1 - (sum(v) & 1) # opposite of previous one
+    if gate_type == "NOT":
+        return 1 - v[0] # opposite of input
+    if gate_type == "BUF":
+        return v[0] # just a buffer
+    raise ValueError(f"Unsupported gate type: {gate_type}") # in case an asked for gate isn't here
+
+# simulates an input vector with the circuit. Takes c (the circuit) and vector
+def simulate(c, vector):
+    values = {node: bit for node, bit in zip(c["inputs"], vector)}      # it maps each input node to the given input bit in vector
+    for g in c["order"]:                                                # it goes in order so a gate/node is only ever visited once, and all inputs are ready when its visited
+        gate_type, ins = c["gate_info"][g]                              # it selects the gate info for the given gate
+        values[g] = eval_gate(gate_type, [values[i] for i in ins])      # it returns what the output of the gate/node is
+    return values                                                       # returns the value for every node (inner nodes included)
+
+
+# ----------------------------------------------------------------------
+# 3. Fault simulation
+# ----------------------------------------------------------------------
+
+# Only the gates affected by the fault are re-evaluated, in level
+# order, and it stops once a difference reaches a primary output if 
+# early_exit = True. 
+# It can propagate to all the outputs, or it can return early once 
+# the fault has propagated to a single output. The latter is faster, 
+# and used for checking which faults a test vector detects, whereas
+# for the former you may want the specific output for a single fault 
+# and TV.  
+# It takes the circuit info, the good circuit simulation, the fault, and the early_exit. 
+# It returns the boolean for detection, and the faulty outputs.
+def fault_detected(c, good, fault, early_exit=False):
+    label, node, branch, stuck = fault                              # separates the fault into its parts
+
+    if good[node] == stuck:                                         # if fault is already default value, it isn't detected
+        return False, {o: good[o] for o in c["outputs"]}                 # good values are returned
+
+    gate_info = c["gate_info"]
+    fanout = c["fanout"]
+    levels = c["levels"]
+    output_set = c["output_set"]
+
+    faulty = {}                                                     # only nodes whose faulty value differs from the good value
+    heap = []                                                       # for gates waiting to be reevaluated
+    queued = set()                                                  # makes sure a gate isn't put into heap multiple times
+    detected = False                                                # turns to True once it reaches an output
+
+    def schedule(g):                                                # inner function. Adds gate to other arrays if necessary
+        if g not in queued:
+            queued.add(g)
+            heapq.heappush(heap, (levels[g], g))
+
+    override_gate = override_pin = None
+
+    if branch is None:                                              # if there's no fanout
+        faulty[node] = stuck
+        if node in output_set:                                      # if node is an output, then its detected
+            detected = True
+            if early_exit:
+                return True, None
+        for g, pin in fanout[node]:                                 # it schedules each node that receives this input to be checked
+            schedule(g)
+    else:                                                           # if its a fanout, it schedules the node and input pin
+        override_gate, override_pin = branch
+        schedule(override_gate)
+
+    while heap:                                                     # while there's nodes to be checked
+        _, g = heapq.heappop(heap)
+        gate_type, ins = gate_info[g]                               # gets good gate info
+        vals = [faulty.get(i, good[i]) for i in ins]                # sets the value of the pins to the gate
+        if g == override_gate:                                      # if the fault is a fanout fault, it sets that input pin to the gate to the sa value without modifying the rest of the driivng node
+            vals[override_pin] = stuck
+
+        new = eval_gate(gate_type, vals)                            # checks new output of the node
+
+        if new != good[g]:                                          # if new output is different, the fault propagated succesfully
+            if g in output_set:                                     # if it propagated to an output node, then it's detected
+                detected = True
+                if early_exit:
+                    return True, None
+            faulty[g] = new                                         # else, it's an inner node, and it stores the faulty node value
+            for h, pin in fanout[g]:                                # it schedules the nodes it feeds into
+                schedule(h)
+
+    return detected, {o: faulty.get(o, good[o]) for o in c["outputs"]}
+
+
+# ----------------------------------------------------------------------
+# 4. SCOAP controllability and Monte-Carlo (MC) signal probabilities
+# ----------------------------------------------------------------------
+
+# does SCOAP analysis
+#   Primary inputs: CC0 = CC1 = 1
+#   AND : CC1 = sum(CC1 of inputs) + 1      CC0 = min(CC0 of inputs) + 1
+#   NAND: CC0 = sum(CC1 of inputs) + 1      CC1 = min(CC0 of inputs) + 1
+#   OR  : CC0 = sum(CC0 of inputs) + 1      CC1 = min(CC1 of inputs) + 1
+#   NOR : CC1 = sum(CC0 of inputs) + 1      CC0 = min(CC1 of inputs) + 1
+#   NOT : CC0 = CC1(in) + 1                 CC1 = CC0(in) + 1
+#   BUF : CC0 = CC0(in) + 1                 CC1 = CC1(in) + 1
+#   XOR : cheapest way to get an even (CC0) / odd (CC1) number of 1s on the inputs, + 1
+#   XNOR: same as XOR with CC0 and CC1 swapped
+# Takes the circuit info and returns a dict: node -> (CC0, CC1)
+def scoap_controllability(c):
+    cc = {node: (1, 1) for node in c["inputs"]}             # dict initialized with the inputs to (1,1)
+
+    for g in c["order"]:                                    # goes through them in order: inputs always ready
+        gate_type, ins = c["gate_info"][g]
+        c0s = [cc[i][0] for i in ins]                       # array: CC0 of each input pin
+        c1s = [cc[i][1] for i in ins]                       # array: CC1 of each input pin
+
+        if gate_type == "AND":
+            cc0, cc1 = min(c0s) + 1, sum(c1s) + 1
+        elif gate_type == "NAND":
+            cc0, cc1 = sum(c1s) + 1, min(c0s) + 1
+        elif gate_type == "OR":
+            cc0, cc1 = sum(c0s) + 1, min(c1s) + 1
+        elif gate_type == "NOR":
+            cc0, cc1 = min(c1s) + 1, sum(c0s) + 1
+        elif gate_type == "NOT":
+            cc0, cc1 = c1s[0] + 1, c0s[0] + 1
+        elif gate_type == "BUF":
+            cc0, cc1 = c0s[0] + 1, c1s[0] + 1
+        elif gate_type in ("XOR", "XNOR"):                  # I don't think we use XOR gates, but just in case
+            even, odd = 0, float("inf")                     # cost of an even / odd number of 1s so far
+            for a, b in zip(c0s, c1s):                      # a = cost of a 0, b = cost of a 1
+                even, odd = min(even + a, odd + b), min(even + b, odd + a)
+            if gate_type == "XOR":
+                cc0, cc1 = even + 1, odd + 1
+            else:
+                cc0, cc1 = odd + 1, even + 1
+        else:
+            raise ValueError(f"Unsupported gate type: {gate_type}")
+
+        cc[g] = (cc0, cc1)                                  # adds cc of node to cc array. Now it is available for future gates to use
+
+    return cc                                               # returns dict of all nodes -> (cc0, cc1)
+
+
+# Instead of running the simulate function 1000 times, it creates a 1000-bit long
+# value and runs that through the logic gates. 
+# Every value is a Python integer whose bits are the
+# node's value in each "run", so one operation simulates all runs at once.
+# mask is a bit string as long as the amount of runs done, with all bits set to 1
+# v is an array of integers, each integer representing the bit string with each bit being a "run"
+def eval_gate_bits(gate_type, v, mask):
+    if gate_type in ("AND", "NAND"):                            # it ANDs every input
+        r = mask
+        for x in v:
+            r &= x
+        return r if gate_type == "AND" else r ^ mask            # if NAND, it XORs (flips) the responses
+    if gate_type in ("OR", "NOR"):                              # it ORs every input
+        r = 0
+        for x in v:
+            r |= x
+        return r if gate_type == "OR" else r ^ mask             # if NOR, it flips the responses
+    if gate_type in ("XOR", "XNOR"):
+        r = 0
+        for x in v:
+            r ^= x
+        return r if gate_type == "XOR" else r ^ mask
+    if gate_type == "NOT":
+        return v[0] ^ mask
+    if gate_type == "BUF":
+        return v[0]
+    raise ValueError(f"Unsupported gate type: {gate_type}")
+
+
+# Monte-Carlo simulation. If the whole input space (2^inputs) is smaller than n, every
+# possible input combination is simulated exactly once. 
+# Otherwise n random input patterns are used.
+# Returns (pct, n_used, exhaustive), where pct is a dict: node -> (percent 0, percent 1).
+# exhaustive is a boolean saying whether it explored the whole input space. 
+def monte_carlo(c, n=NUM_PATTERNS, seed=None):
+    num_inputs = len(c["inputs"])
+    exhaustive = num_inputs < 63 and (1 << num_inputs) < n     # checks if input space is smaller than n 
+
+    if exhaustive:
+        n = 1 << num_inputs                                     # gets amount of inputs
+        values = {}
+        
+        for j, node in enumerate(c["inputs"]):                  # loops through every input node. j is the number of the input, and node is the name
+            word = 0
+            for p in range(n):                                  # loops over every number between 0 and n-1
+                word |= ((p >> j) & 1) << p                     # shifts the current number by enough bits so that it is "scaled". Input one isn't shifted. Input two is shifted by 1, input three by 2, etc.
+            values[node] = word
+        mask = (1 << n) - 1                                     # creates bit strin of all 1s of the length of the inputs
+    else:
+        rng = random.Random(seed)
+        mask = (1 << n) - 1
+        values = {node: rng.getrandbits(n) for node in c["inputs"]}   # n random bits per input
+
+    for g in c["order"]:                                                        # evaluates each gate in order
+        gate_type, ins = c["gate_info"][g]
+        values[g] = eval_gate_bits(gate_type, [values[i] for i in ins], mask)
+
+    pct = {}
+    for node, word in values.items():                                   
+        ones = bin(word).count("1")                                     # counts the 1s in each node's number
+        pct[node] = (100.0 * (n - ones) / n, 100.0 * ones / n)          # calculates percentage of 1s
+    return pct, n, exhaustive
+
+
+# calculates Pearson correlation coefficient of two lists 
+def pearson(xs, ys):
+    n = len(xs)
+    if n < 2:
+        return None                                             # returns if list has fewer than 2 values
+    mx, my = sum(xs) / n, sum(ys) / n                           # averages of each list
+    sxx = sum((x - mx) ** 2 for x in xs)                        # the sum of the squared distances from the average. A larger value means there's more variance
+    syy = sum((y - my) ** 2 for y in ys)
+    if sxx == 0 or syy == 0:                                    # If all values are identical, correlation isn't defined
+        return None
+    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))      # multiplies how far each terms is from its average
+    return sxy / (sxx * syy) ** 0.5
+
+
+# Option 6: prints CC0 and CC1 of every node
+def print_controllability(c):
+    cc = scoap_controllability(c)
+    print("=" * 40)
+    print("      SCOAP CONTROLLABILITY")
+    print("=" * 40)
+    print(f"  {'Node':<10}{'CC0':>8}{'CC1':>8}")
+    print("-" * 40)
+    for node in all_nets(c):
+        print(f"  {node:<10}{cc[node][0]:>8}{cc[node][1]:>8}")
+    print("=" * 40)
+
+
+# Option 7: MC percentages next to SCOAP values, plus summary sections
+# (uses the entire input space instead of random patterns when it has fewer than n combinations)
+def print_mc_report(c, n=NUM_PATTERNS):
+    cc = scoap_controllability(c)           
+    pct, n, exhaustive = monte_carlo(c, n)
+    nodes = all_nets(c)
+    gate_nodes = c["order"]          # primary inputs are trivial (CC0 = CC1 = 1, about 50%)
+
+    def table(rows, extra=None):
+        head = f"  {'Node':<10}{'CC0':>8}{'CC1':>8}{'%0':>9}{'%1':>9}"
+        if extra:
+            head += f"{extra[0]:>11}"
+        print(head)
+        print("-" * (44 + (11 if extra else 0)))
+        for node in rows:
+            line = f"  {node:<10}{cc[node][0]:>8}{cc[node][1]:>8}{pct[node][0]:>9.1f}{pct[node][1]:>9.1f}"
+            if extra:
+                line += f"{extra[1](node):>11}"
+            print(line)
+
+    print("=" * 70)
+    if exhaustive:
+        print(f"  SCOAP CONTROLLABILITY vs SIMULATION (all {n} input combinations)")
+    else:
+        print(f"  SCOAP CONTROLLABILITY vs MONTE-CARLO ({n} random patterns)")
+    print("=" * 70)
+    table(nodes)
+
+    print("\n" + "=" * 70)
+    print("  TOP 10 NODES WITH THE HIGHEST % OF 1")
+    print("=" * 70)
+    table(sorted(nodes, key=lambda x: -pct[x][1])[:10])
+
+    print("\n" + "=" * 70)
+    print("  TOP 10 NODES WITH THE HIGHEST % OF 0")
+    print("=" * 70)
+    table(sorted(nodes, key=lambda x: -pct[x][0])[:10])
+
+    # nodes whose CC0 and CC1 are closest to each other (gates only; ties: harder nodes first)
+    print("\n" + "=" * 70)
+    print("  10 GATE NODES WITH THE CLOSEST CC0 AND CC1")
+    print("=" * 70)
+    closest = sorted(gate_nodes, key=lambda x: (abs(cc[x][0] - cc[x][1]), -max(cc[x])))[:10]
+    table(closest, extra=("|CC0-CC1|", lambda x: abs(cc[x][0] - cc[x][1])))
+
+    if gate_nodes:
+        est = [cc[x][0] / (cc[x][0] + cc[x][1]) for x in gate_nodes]            # it estimates the percentage from the controllabilities for each node. For example, if cc0 < cc1, it estimates that 0 is easier to set.
+        mc1 = [pct[x][1] / 100.0 for x in gate_nodes]                           # actual MC result
+        r = pearson(est, mc1)                                                   # checks how often they match up/how correlated they are
+        print("\n" + "=" * 70)
+        print("  SUMMARY (gate nodes only)")
+        print("=" * 70)
+        print(f"  Nodes compared                              : {len(gate_nodes)}")
+        print("  Pearson correlation, CC0/(CC0+CC1) vs MC %1 : "
+              + (f"{r:.3f}" if r is not None else "undefined (constant data)"))
+    print("=" * 70)
+
+
+# ----------------------------------------------------------------------
+# Printing / UI
+# ----------------------------------------------------------------------
+
+# Prints the circuit summary (same format as in HW 2)
+def print_circuit(c):
+    inputs, outputs, gates, levels = c["inputs"], c["outputs"], c["gates"], c["levels"]
+    gate_map = {out: (gt, ins) for out, gt, ins in gates}
+
+    middle_nodes = [g[0] for g in gates if g[0] not in set(outputs)]
+
+    def describe(node):
+        if node not in gate_map:
+            return
+        gate_type, input_nodes = gate_map[node]
+        if len(input_nodes) == 1:
+            description = gate_type
+        else:
+            description = f"{len(input_nodes)}-input {gate_type}"
+        print(
+            f"  {node:<8} = "
+            f"{description:<15} of {', '.join(input_nodes):<20}"
+            f"[level {levels[node]}]"
+        )
+
+    print("=" * 70)
+    print("                       CIRCUIT SUMMARY")
+    print("=" * 70)
+
+    print("\nINPUT NODES")
+    print("-" * 70)
+    for node in inputs:
+        print(f"  {node:<8} [level 0]")
+
+    print("\nMIDDLE / INTERMEDIATE NODES")
+    print("-" * 70)
+    for node in middle_nodes:
+        describe(node)
+
+    print("\nOUTPUT NODES")
+    print("-" * 70)
+    for node in outputs:
+        describe(node)
+
+    print("\nNODES BY LEVEL")
+    print("-" * 70)
+    by_level = defaultdict(list)
+    for node, lvl in levels.items():
+        by_level[lvl].append(node)
+    depth = max(levels.values()) if levels else 0
+    for lvl in range(depth + 1):
+        print(f"  Level {lvl:<3}: {', '.join(by_level[lvl])}")
+    print(f"\n  Circuit depth: {depth}")
+    print("\n" + "=" * 70)
+
+# Gets input vector from user
+def ask_vector(c):
+    n = len(c["inputs"])
+    print(f"Inputs in order ({n}): {' '.join(c['inputs'])}")                        # prints the inputs in order
+    while True:
+        text = input(f"Enter test vector of {n} bits (e.g. 0110...): ")             # gets input string and strips white spaces
+        text = re.sub(r"[\s,]", "", text)
+        if len(text) == n and set(text) <= {"0", "1"}:                              # checks it's the proper length and string type (only 1s and 0s)
+            return [int(ch) for ch in text]
+        print(f"  Invalid vector: need exactly {n} characters, each 0 or 1.")
+
+
+def parse_fault(text, lookup):
+    # accepted examples: "N10 sa0", "N10 0", "N10->N22 sa1", "N10->N22 1"
+    m = re.match(r"^(\S+)\s+(?:s-a-|sa|stuck-at-)?([01])$", text.strip(), re.IGNORECASE)        # uses a re pattern (like the ones above) to match with a given fault
+    if not m:       # in case the input fault doesn't fit the pattern
+        return None
+    return lookup.get((m.group(1), int(m.group(2))))                                            # returns the group 1 (the node) and group 2 (the fault)
+
+
+def show_outputs(c, values, label="Good circuit outputs"):
+    print(f"{label}: " + "  ".join(f"{o}={values[o]}" for o in c["outputs"]))                    # prints the values at the outputs
+
+
+# executes code
+def main():
+    filename = input("Enter circuit bench filename: ").strip()      # takes file for circuit benhc
+    c = build_circuit(filename)                                     # creates circuit touple
+    faults = generate_faults(c)                                     # generates list of faults
+    lookup = {(f[0], f[3]): f for f in faults}                      # stores labels and stuck values of faults
+
+    print(f"Loaded: {len(c['inputs'])} inputs, {len(c['outputs'])} outputs, "           # prints amount of inputs, outputs, gates, and faults
+          f"{len(c['gates'])} gates, {len(faults)} faults in the full fault list.")
+
+    menu = """
+  1) Print circuit summary
+  2) Fault list (full)
+  3) Circuit simulation (one input vector)
+  4) Fault simulation: one vector, one fault
+  5) Fault simulation: one vector, all faults
+  6) SCOAP controllability of every node
+  7) Monte-Carlo % of 0/1 vs controllability
+  0) Quit"""
+
+    # infinite loop
+    while True:
+        print(menu)
+        choice = input("Choice: ").strip()
+
+        if choice == "0":
+            break
+
+        elif choice == "1":
+            print_circuit(c)
+
+        elif choice == "2":
+            print(f"Total faults: {len(faults)}")       # prints amount of faults
+            for f in faults:                            # prints all faults
+                print("  " + fault_name(f))
+
+        elif choice == "3": 
+            vec = ask_vector(c)                         # gets input vector
+            values = simulate(c, vec)                   # simulates
+            print("\nNode values:")             
+            for node in c["inputs"] + c["order"]:       # prints the values at every node (inputs and gates, which include outputs)
+                print(f"  {node:<8} = {values[node]}")
+            print()
+            show_outputs(c, values)                     # prints outputs separately to highlight them
+
+        elif choice == "4":
+            vec = ask_vector(c)         # gets input vector
+            good = simulate(c, vec)     # simulates good version of the circuit
+            while True:
+                text = input("Enter fault (e.g. 'N10 sa0' or 'N10->N22 sa1'): ")
+                fault = parse_fault(text, lookup)                                                           # get fault to simulate
+                if fault:
+                    break
+                print("  Fault not found in the fault list. Use the 'Fault list' option to see names.")     # prints and loops if it can't find the fault in lookup
+            detected, faulty_outputs = fault_detected(c, good, fault)                                                       # boolean that checks if it detected the fault
+            show_outputs(c, faulty_outputs, "Faulty circuit outputs")                                                                           # shows output of simulation (NOTE: outputs of GOOD circuit, not faulty one)
+            print(f"Fault {fault_name(fault)} is "
+                  f"{'DETECTED' if detected else 'NOT detected'} by this vector.")                          # prints wehter fault was detected
+
+        elif choice == "5":
+            vec = ask_vector(c)             # gets input vector
+            good = simulate(c, vec)         # simulates good circuit
+            detected_count = 0              
+            lines = []
+            for f in faults:                # will run through every fault
+                d, _ = fault_detected(c, good, f, early_exit=True)  # check if it detects the given fault, and if yes it adds to counter
+                detected_count += d
+                lines.append(f"  {fault_name(f):<30} {'detected' if d else 'not detected'}")    # adds text line for given fault
+            print("\n".join(lines))
+            total = len(faults)
+            pct = 100.0 * detected_count / total if total else 0.0
+            print(f"\nDetected faults : {detected_count}")
+            print(f"Total faults    : {total}")
+            print(f"Fault coverage  : {pct:.2f}%")
+
+        elif choice == "6":
+            print_controllability(c)
+
+        elif choice == "7":
+            print_mc_report(c)
+
+        else:
+            print("Invalid choice.")
+
+
+if __name__ == "__main__":
+    main()
+
+# ----------------------------------------------------------------------
+# Web page adapter (replaces the interactive menu)
+# ----------------------------------------------------------------------
+import io, json, contextlib
+
+
+def run(args):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        try:
+            _run(json.loads(args))
+        except ValueError as e:
+            print(f"Error: {e}")
+    return json.dumps({"text": out.getvalue()})
+
+
+def _run(a):
+    with open("circuit.bench", "w") as f:
+        f.write(a["netlist"])
+    c = build_circuit("circuit.bench")
+    if not c["inputs"] or not c["outputs"]:
+        raise ValueError("The netlist needs at least one INPUT(...) and one OUTPUT(...) line.")
+    missing = [o for o in c["outputs"] if o not in c["inputs"] and o not in c["gate_info"]]
+    if missing:
+        raise ValueError(f"Output never defined: {', '.join(missing)}")
+
+    faults = generate_faults(c)
+    print(f"Loaded: {len(c['inputs'])} inputs, {len(c['outputs'])} outputs, "
+          f"{len(c['gates'])} gates, {len(faults)} faults in the full fault list.\n")
+
+    action = a["action"]
+    if action == "summary":
+        print_circuit(c)
+    elif action == "list":
+        for f in faults:
+            print("  " + fault_name(f))
+    elif action == "scoap":
+        print_controllability(c)
+    elif action == "compare":
+        print_mc_report(c)
+    else:
+        n = len(c["inputs"])
+        text = re.sub(r"[\s,]", "", a["vector"])
+        print(f"Inputs in order ({n}): {' '.join(c['inputs'])}")
+        if len(text) != n or not set(text) <= {"0", "1"}:
+            raise ValueError(f"The test vector needs exactly {n} bits, each 0 or 1.")
+        good = simulate(c, [int(ch) for ch in text])
+        if action == "simulate":
+            for node in c["inputs"] + c["order"]:
+                print(f"  {node:<8} = {good[node]}")
+            print()
+            show_outputs(c, good)
+        elif action == "one":
+            lookup = {(f[0], f[3]): f for f in faults}
+            fault = parse_fault(a["fault"], lookup)
+            if not fault:
+                raise ValueError("Fault not found. Write it like '10 sa0'; 'Fault list' shows the names.")
+            detected, faulty = fault_detected(c, good, fault)
+            show_outputs(c, good)
+            show_outputs(c, faulty, "Faulty circuit outputs")
+            print(f"Fault {fault_name(fault)} is {'DETECTED' if detected else 'NOT detected'} by this vector.")
+        elif action == "all":
+            count = 0
+            for f in faults:
+                d, _ = fault_detected(c, good, f, early_exit=True)
+                count += d
+                print(f"  {fault_name(f):<30} {'detected' if d else 'not detected'}")
+            print(f"\nDetected faults : {count}")
+            print(f"Total faults    : {len(faults)}")
+            print(f"Fault coverage  : {100.0 * count / len(faults):.2f}%")
+</script>
+<section>
+  <p>This runs the simulator's Python code in your browser. Nothing you enter is uploaded.</p>
+  <form id="demo" class="demo">
+    <label>Netlist (BENCH format)
+      <textarea name="netlist" rows="14" spellcheck="false"># c17
+INPUT(1)
+INPUT(2)
+INPUT(3)
+INPUT(6)
+INPUT(7)
+OUTPUT(22)
+OUTPUT(23)
+10 = NAND(1, 3)
+11 = NAND(3, 6)
+16 = NAND(2, 11)
+19 = NAND(11, 7)
+22 = NAND(10, 16)
+23 = NAND(16, 19)</textarea></label>
+    <label>Or open a .bench or .txt file <input type="file" id="file" accept=".bench,.txt"></label>
+    <div class="fields">
+      <label>What to run
+        <select name="action">
+          <option value="all">Fault simulation: all faults</option>
+          <option value="one">Fault simulation: one fault</option>
+          <option value="simulate">Circuit simulation</option>
+          <option value="list">Fault list</option>
+          <option value="summary">Circuit summary</option>
+          <option value="scoap">SCOAP controllability</option>
+          <option value="compare">SCOAP vs. Monte-Carlo</option>
+        </select></label>
+      <label data-for="all one simulate">Test vector (inputs in order) <input name="vector" value="10101"></label>
+      <label data-for="one">Fault <input name="fault" value="10 sa0"></label>
+    </div>
+    <button type="submit" class="btn">Run</button>
+    <p id="status" role="status"></p>
+  </form>
+  <pre id="output" hidden></pre>
+</section>
+<script src="../runner.js"></script>
+<script>
+  const form = document.getElementById("demo");
+  const action = form.elements.namedItem("action");
+  const showFields = () => form.querySelectorAll("[data-for]").forEach(
+    (el) => el.hidden = !el.dataset.for.split(" ").includes(action.value));
+  action.addEventListener("change", showFields);
+  showFields();
+  document.getElementById("file").addEventListener("change", async (e) => {
+    if (e.target.files[0]) form.elements.netlist.value = await e.target.files[0].text();
+  });
+  connect(form, [], (result) => {
+    const out = document.getElementById("output");
+    out.hidden = false;
+    out.textContent = result.text;
+  });
+</script>
+
+</main>
+</body>
+</html>
